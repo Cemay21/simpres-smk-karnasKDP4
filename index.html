@@ -1386,10 +1386,17 @@
       syncLogoUI();
       updateSyncUI();
     }
-    function saveDB() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch {}
-      updateSyncUI();
-    }
+   let _pushTimer = null;
+function saveDB() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch {}
+  updateSyncUI();
+  if (db?.settings?.gas?.url && db?.settings?.gas?.apiKey) {
+    clearTimeout(_pushTimer);
+    _pushTimer = setTimeout(() => {
+      gasPost({ action: 'pushFullDB', db }).catch(() => {});
+    }, 1500);
+  }
+}
 
     // --- SISTEM REKAP HARIAN OTOMATIS & MULAI HARI BARU ---
     function buildDailySnapshot(targetDate) {
@@ -1501,16 +1508,26 @@
       toast('Antrean sinkronisasi diproses!', 'success');
     }
     async function pullFromGas() {
-      if (!db.settings.gas?.url) { toast('Isi Web App URL dulu.', 'warning'); return; }
-      try {
-        const res = await gasPost({ action: 'pullAll' });
-        if (res.data?.students?.length) {
-          db.siswa = res.data.students.filter(s => !s.archived).map(s => ({ nis: String(s.nis), nama: s.nama, jk: 'L', rombel: s.kelas, wali: s.wali || '-', wa: String(s.hp_wali || ''), status: 'Aktif' }));
-          saveDB();
-          toast('Data ditarik dari Google Sheets!', 'success');
-        }
-      } catch (e) { toast(e.message, 'error'); }
+  if (!db.settings.gas?.url) { toast('Isi Web App URL dulu.', 'warning'); return; }
+  try {
+    toast('Menarik seluruh data dari Google Sheets...', 'info');
+    const res = await gasPost({ action: 'pullFullDB' });
+    if (res.db && Array.isArray(res.db.users) && res.db.users.length > 0) {
+      db = res.db;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      syncLogoUI();
+      renderLoginRefTable();
+      populateRombelSelects();
+      updateSyncUI();
+      toast('Berhasil! Seluruh data sudah sinkron dari Google Sheets.', 'success');
+      if (currentUser) navigate('dashboard');
+    } else {
+      toast('Sheet FullDB masih kosong. Simpan data dari Laptop dulu!', 'warning');
     }
+  } catch (e) {
+    toast('Gagal tarik data: ' + e.message, 'error');
+  }
+}
     function saveGasSettings(e) {
       e.preventDefault();
       if (isReadOnlyRole()) return;
